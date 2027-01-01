@@ -1,0 +1,2745 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ZOYA — Personal AI Assistant</title>
+
+  <!-- Fonts: Inter (400, 500, 600, 700) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            obsidian: '#101214',
+            cyanGlow: '#00E5FF',
+            tealPulse: '#14F1D9',
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Locally bundled Three.js r128 (works standalone on Render Static Site) -->
+  <script src="./vendor/three.min.js"></script>
+  <!-- Backend API URL config (set window.AI_TWIN_API_BASE after deploying backend) -->
+  <script src="./config.js"></script>
+
+  <style>
+    :root {
+      color-scheme: dark;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #101214;
+      color: #FFFFFF;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* Fullscreen 3D WebGL Canvas */
+    #orb-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+      touch-action: none;
+      cursor: grab;
+    }
+    #orb-canvas:active {
+      cursor: grabbing;
+    }
+
+    /* Soft ambient radial halo behind the orb */
+    #ambient-aura {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: min(74vw, 520px);
+      height: min(74vw, 520px);
+      transform: translate(-50%, -50%) scale(0.54);
+      border-radius: 9999px;
+      background: radial-gradient(
+        circle,
+        rgba(0, 229, 255, 0.14) 0%,
+        rgba(20, 241, 217, 0.06) 38%,
+        rgba(16, 18, 20, 0) 72%
+      );
+      filter: blur(44px);
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.68;
+      transition: transform 0.9s cubic-bezier(0.16, 1, 0.3, 1),
+                  opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Core Hyper-Realistic Crystal Frosted Glass Surface */
+    .glass-surface {
+      background: rgba(255, 255, 255, 0.048);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-top-color: rgba(255, 255, 255, 0.34);
+      border-left-color: rgba(255, 255, 255, 0.28);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.25),
+        inset 1px 0 1px rgba(255, 255, 255, 0.1),
+        0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+
+    /* AI Reply Bubble (Left-aligned, top luminous sheen, 6px bottom-left corner) */
+    .glass-bubble-ai {
+      position: relative;
+      background: rgba(255, 255, 255, 0.045);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-top-color: rgba(255, 255, 255, 0.34);
+      border-left-color: rgba(255, 255, 255, 0.26);
+      border-radius: 22px 22px 22px 6px;
+      padding: 14px 18px;
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.25),
+        inset 0 -1px 1px rgba(255, 255, 255, 0.04),
+        0 12px 32px rgba(0, 0, 0, 0.42);
+      color: #FFFFFF;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+      font-size: 0.9375rem;
+      font-weight: 400;
+      line-height: 1.55;
+      letter-spacing: 0.01em;
+    }
+
+    .glass-bubble-ai::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 16px;
+      right: 16px;
+      height: 1px;
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.42) 50%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      pointer-events: none;
+    }
+
+    /* User Message Bubble (Right-aligned, slightly higher clarity, 6px bottom-right corner) */
+    .glass-bubble-user {
+      background: rgba(255, 255, 255, 0.072);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-top-color: rgba(255, 255, 255, 0.38);
+      border-left-color: rgba(255, 255, 255, 0.3);
+      border-radius: 22px 22px 6px 22px;
+      padding: 13px 18px;
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.28),
+        0 12px 32px rgba(0, 0, 0, 0.42);
+      color: #FFFFFF;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+      font-size: 0.9375rem;
+      font-weight: 450;
+      line-height: 1.55;
+      letter-spacing: 0.01em;
+    }
+
+    /* Bottom Floating Pill / Auto-Expanding Multi-Line Glass Capsule */
+    .glass-input-pill {
+      background: rgba(255, 255, 255, 0.055);
+      backdrop-filter: blur(20px) saturate(160%);
+      -webkit-backdrop-filter: blur(20px) saturate(160%);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-top-color: rgba(255, 255, 255, 0.36);
+      border-left-color: rgba(255, 255, 255, 0.28);
+      border-radius: 28px;
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.26),
+        0 16px 40px rgba(0, 0, 0, 0.5);
+      transition: border-color 0.28s ease, box-shadow 0.28s ease, background-color 0.28s ease;
+    }
+
+    .glass-input-pill:focus-within {
+      background: rgba(255, 255, 255, 0.072);
+      border-color: rgba(255, 255, 255, 0.36);
+      border-top-color: rgba(255, 255, 255, 0.5);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.34),
+        0 0 0 1px rgba(255, 255, 255, 0.08),
+        0 18px 46px rgba(0, 0, 0, 0.56);
+    }
+
+    #chat-input {
+      color: #FFFFFF;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+      letter-spacing: 0.01em;
+      line-height: 1.5;
+      resize: none;
+      max-height: 132px;
+      overflow-y: hidden;
+    }
+
+    #chat-input::placeholder {
+      color: rgba(255, 255, 255, 0.45);
+      font-size: 0.85rem;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+    }
+
+    /* Circular Glass Send / Stop Button with White Neon Accent */
+    .glass-send-btn {
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-top-color: rgba(255, 255, 255, 0.45);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.32),
+        0 0 14px rgba(255, 255, 255, 0.16);
+      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .glass-send-btn:hover,
+    .glass-send-btn:focus-visible {
+      background: rgba(255, 255, 255, 0.16);
+      border-color: rgba(255, 255, 255, 0.55);
+      box-shadow:
+        inset 0 1px 2px rgba(255, 255, 255, 0.45),
+        0 0 22px rgba(255, 255, 255, 0.35);
+      transform: translateY(-1px);
+    }
+
+    .glass-send-btn:active {
+      transform: scale(0.95);
+    }
+
+    .neon-white-icon {
+      color: #FFFFFF;
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.85))
+              drop-shadow(0 0 12px rgba(255, 255, 255, 0.45));
+    }
+
+    /* Subtle Mic Button States */
+    .mic-btn-active {
+      color: #00E5FF !important;
+      background: rgba(0, 229, 255, 0.12);
+      box-shadow: inset 0 0 0 1px rgba(0, 229, 255, 0.35), 0 0 16px rgba(0, 229, 255, 0.25);
+    }
+
+    /* Subtle Reactive Audio Waveform Bar inside Input Pill */
+    #waveform-wrap {
+      width: 0;
+      opacity: 0;
+      margin-left: 0;
+      overflow: hidden;
+      transition: width 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+                  opacity 0.25s ease,
+                  margin-left 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+      flex-shrink: 0;
+    }
+
+    #waveform-wrap.is-active {
+      width: 58px;
+      opacity: 1;
+      margin-left: 4px;
+    }
+
+    /* Minimal Landing Page Prompt Chips */
+    .landing-chips {
+      max-height: 84px;
+      opacity: 1;
+      transform: translateY(0);
+      transition: opacity 0.5s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+                  max-height 0.55s cubic-bezier(0.16, 1, 0.3, 1),
+                  margin 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .landing-chips.is-hidden {
+      max-height: 0;
+      opacity: 0;
+      transform: translateY(10px);
+      margin-top: 0 !important;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .glass-chip {
+      background: rgba(255, 255, 255, 0.04);
+      backdrop-filter: blur(18px) saturate(150%);
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-top-color: rgba(255, 255, 255, 0.28);
+      box-shadow:
+        inset 0 1px 1px rgba(255, 255, 255, 0.18),
+        0 8px 22px rgba(0, 0, 0, 0.32);
+      color: rgba(255, 255, 255, 0.72);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .glass-chip:hover {
+      background: rgba(255, 255, 255, 0.085);
+      border-color: rgba(255, 255, 255, 0.32);
+      color: #FFFFFF;
+      transform: translateY(-1px);
+    }
+
+    .glass-chip:active {
+      transform: scale(0.97);
+    }
+
+    /* Subtle Top Fade Mask for Conversation Stream */
+    .message-mask {
+      mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.9) 18%, #000 32%, #000 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.9) 18%, #000 32%, #000 100%);
+    }
+
+    /* Hide Scrollbars cleanly */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* Message Entrance & Hover Micro-Actions */
+    @keyframes bubbleEnter {
+      from {
+        opacity: 0;
+        transform: translateY(10px) scale(0.985);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .bubble-enter {
+      animation: bubbleEnter 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    .bubble-actions {
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+    .ai-msg-group:hover .bubble-actions,
+    .ai-msg-group:focus-within .bubble-actions {
+      opacity: 1;
+    }
+    @media (hover: none) {
+      .bubble-actions {
+        opacity: 0.78;
+      }
+    }
+
+    /* Thinking Shimmer Dots inside Glass Bubble */
+    @keyframes pulseDot {
+      0%, 80%, 100% { opacity: 0.28; transform: scale(0.85); }
+      40% { opacity: 1; transform: scale(1.1); }
+    }
+    .thinking-dot {
+      animation: pulseDot 1.25s infinite ease-in-out both;
+    }
+    .thinking-dot:nth-child(2) { animation-delay: 0.16s; }
+    .thinking-dot:nth-child(3) { animation-delay: 0.32s; }
+
+    /* Premium Landing Hero & Smooth Transition to Active Interface */
+    @keyframes landingReveal {
+      from {
+        opacity: 0;
+        transform: translateY(14px);
+        filter: blur(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+        filter: blur(0);
+      }
+    }
+
+    .landing-hero {
+      transition: opacity 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                  transform 0.8s cubic-bezier(0.16, 1, 0.3, 1),
+                  filter 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .landing-hero.is-hidden {
+      opacity: 0;
+      transform: translateY(-28px) scale(0.96);
+      filter: blur(8px);
+      pointer-events: none;
+    }
+
+    .landing-title {
+      font-family: 'Inter', sans-serif;
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      text-shadow: 0 6px 32px rgba(0, 0, 0, 0.5);
+      animation: landingReveal 0.9s cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+
+    .landing-subtitle {
+      font-family: 'Inter', sans-serif;
+      font-weight: 400;
+      letter-spacing: 0.015em;
+      text-shadow: 0 2px 14px rgba(0, 0, 0, 0.4);
+      animation: landingReveal 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+    }
+
+    #chat-stream {
+      transition: max-height 0.7s cubic-bezier(0.16, 1, 0.3, 1),
+                  opacity 0.6s ease;
+    }
+
+    #chat-stream.landing-collapsed {
+      max-height: 0 !important;
+      padding-top: 0 !important;
+      padding-bottom: 0 !important;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bubble-enter,
+      .landing-title,
+      .landing-subtitle,
+      .thinking-dot {
+        animation: none;
+      }
+      .landing-hero,
+      .landing-chips,
+      #chat-stream,
+      #ambient-aura {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+
+<body class="bg-obsidian text-white selection:bg-cyanGlow/30 selection:text-white">
+  <!-- Soft Ambient Glow behind the 3D Orb -->
+  <div id="ambient-aura" aria-hidden="true"></div>
+
+  <!-- Full-Screen 3D Particle Energy Orb Canvas -->
+  <canvas id="orb-canvas" aria-label="ZOYA 3D AI Energy Orb"></canvas>
+
+  <!-- Screen-reader live announcer (avoids spamming partial streaming tokens) -->
+  <div id="sr-announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Main Overlay UI Layer -->
+  <div class="relative z-10 w-full h-full flex flex-col justify-between px-4 sm:px-8 pt-5 sm:pt-7 pb-5 sm:pb-8 pointer-events-none">
+
+    <!-- Top Header: ZOYA Brand (Inter Bold) & Discrete Glass Controls -->
+    <header class="w-full max-w-5xl mx-auto flex items-center justify-between pointer-events-auto">
+      <!-- Left: ZOYA Brand (fades in smoothly once user leaves the landing page) -->
+      <div class="flex items-center">
+        <h1
+          id="header-brand"
+          class="font-sans font-bold text-lg sm:text-xl tracking-[0.22em] text-white select-none opacity-0 -translate-y-1.5 transition-all duration-700"
+        >
+          ZOYA
+        </h1>
+      </div>
+
+      <!-- Right: Discrete Glass Controls (Clear Chat & Mute) -->
+      <div class="flex items-center gap-2">
+        <button
+          id="clear-chat-btn"
+          type="button"
+          title="Clear conversation"
+          aria-label="Clear conversation"
+          class="hidden glass-surface w-9 h-9 rounded-full flex items-center justify-center text-white/65 hover:text-white transition-all duration-200 hover:scale-105 active:scale-95"
+        >
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          </svg>
+        </button>
+
+        <button
+          id="voice-toggle-btn"
+          type="button"
+          title="Toggle voice replies"
+          aria-label="Toggle voice replies"
+          aria-pressed="true"
+          class="glass-surface w-9 h-9 rounded-full flex items-center justify-center text-white hover:text-cyanGlow transition-all duration-200 hover:scale-105 active:scale-95"
+        >
+          <!-- Volume On Icon -->
+          <svg id="icon-voice-on" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <!-- Volume Off Icon -->
+          <svg id="icon-voice-off" class="w-4 h-4 hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Landing Page Hero Greeting (Positioned cleanly above the smaller 3D orb) -->
+    <div
+      id="landing-hero"
+      class="landing-hero fixed inset-x-0 top-[13dvh] sm:top-[14dvh] z-10 flex flex-col items-center text-center px-6 pointer-events-none select-none"
+    >
+      <h2 class="landing-title text-4xl sm:text-6xl md:text-[4.15rem] leading-[1.08] text-white">
+        Hi, I am ZOYA
+      </h2>
+      <p class="landing-subtitle text-sm sm:text-base md:text-lg text-white/55 mt-3.5">
+        How can I help you today?
+      </p>
+    </div>
+
+    <!-- Bottom Section: Toast + Conversation Stream + Frosted Glass Input Pill + Landing Chips -->
+    <div class="w-full max-w-2xl mx-auto flex flex-col items-center gap-3 pointer-events-none">
+
+      <!-- Subtle Glass Toast Notification (replaces alert/confirm) -->
+      <div
+        id="toast-banner"
+        role="status"
+        aria-live="polite"
+        class="opacity-0 translate-y-2 pointer-events-none transition-all duration-300 glass-surface px-4 py-1.5 rounded-full text-xs text-white/90 tracking-wide"
+      ></div>
+
+      <!-- Conversation Stream (Collapsed on Landing, Expands Smoothly on First Message) -->
+      <section
+        id="chat-stream"
+        aria-label="Conversation"
+        class="landing-collapsed w-full max-h-[29dvh] sm:max-h-[31dvh] overflow-y-auto no-scrollbar message-mask flex flex-col gap-2.5 px-1 pt-8 pb-1 pointer-events-auto"
+      ></section>
+
+      <!-- Minimal Auto-Expanding Multi-Line Frosted Glass Input Capsule -->
+      <form
+        id="chat-form"
+        autocomplete="off"
+        class="w-full glass-input-pill flex items-end gap-2 pl-2.5 pr-2 py-2 pointer-events-auto"
+      >
+        <!-- Left: Microphone Toggle Button -->
+        <button
+          id="mic-btn"
+          type="button"
+          title="Speak to ZOYA (or hold Space)"
+          aria-label="Toggle microphone"
+          class="w-10 h-10 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-all duration-200 flex-shrink-0"
+        >
+          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+          </svg>
+        </button>
+
+        <!-- Subtle Translucent Reactive Audio Waveform Bar (visible while listening) -->
+        <div id="waveform-wrap" class="flex items-center justify-center h-10" aria-hidden="true">
+          <canvas id="mic-waveform" width="116" height="48" class="w-[58px] h-6 block"></canvas>
+        </div>
+
+        <!-- Center: Auto-Expanding Multi-Line Clean White Text Input -->
+        <textarea
+          id="chat-input"
+          rows="1"
+          placeholder="Ask ZOYA anything..."
+          aria-label="Message ZOYA"
+          class="flex-1 min-w-0 bg-transparent border-0 outline-none text-[15px] text-white px-1.5 py-2 no-scrollbar"
+        ></textarea>
+
+        <!-- Clear Typed Text Button (visible only when typing) -->
+        <button
+          id="clear-input-btn"
+          type="button"
+          title="Clear text"
+          aria-label="Clear text"
+          class="hidden w-7 h-7 mb-1.5 rounded-full items-center justify-center text-white/45 hover:text-white/90 hover:bg-white/10 transition-all duration-150 flex-shrink-0"
+        >
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+
+        <!-- Right: Circular Glass Send (White Neon Up-Arrow) / Stop (White Neon Square) Button -->
+        <button
+          id="send-btn"
+          type="submit"
+          title="Send message"
+          aria-label="Send message"
+          class="glass-send-btn w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
+        >
+          <!-- White Neon Up Arrow -->
+          <svg id="icon-send-arrow" class="w-[18px] h-[18px] neon-white-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line>
+            <polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+          <!-- White Neon Stop Square (shown while ZOYA is speaking) -->
+          <svg id="icon-stop-square" class="w-3.5 h-3.5 neon-white-icon hidden" viewBox="0 0 24 24" fill="currentColor">
+            <rect x="4" y="4" width="16" height="16" rx="3.5"></rect>
+          </svg>
+        </button>
+      </form>
+
+      <!-- Minimal Frosted-Glass Landing Prompt Chips (dissolve smoothly on first submit) -->
+      <div
+        id="landing-chips"
+        class="landing-chips w-full flex flex-wrap items-center justify-center gap-2 pt-0.5 pointer-events-auto"
+      >
+        <button type="button" class="glass-chip px-3.5 py-1.5 rounded-full text-xs tracking-wide" data-prompt="Help me plan a calm, focused schedule for today">
+          Plan a focused day
+        </button>
+        <button type="button" class="glass-chip px-3.5 py-1.5 rounded-full text-xs tracking-wide" data-prompt="Explain quantum entanglement in three clear sentences">
+          Explain quantum entanglement
+        </button>
+        <button type="button" class="glass-chip px-3.5 py-1.5 rounded-full text-xs tracking-wide" data-prompt="Give me three futuristic design ideas for a personal workspace">
+          Futuristic workspace ideas
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =========================================================================
+      // 1. CONFIGURATION & STRICTLY SMALL / VERY SMALL ORB MOTION PROFILES
+      // =========================================================================
+      const STATE_PROFILES = {
+        idle: {
+          speed: 0.24,
+          amp: 0.055,
+          freq: 1.55,
+          rotSpeed: 0.065,
+          pulseSpeed: 0.9,
+          pulseAmp: 0.008,
+          haloSpread: 0.075,
+          coreGlow: 0.42,
+          auraScale: 1.0,
+          auraOpacity: 0.72,
+          placeholder: 'Ask ZOYA anything...',
+        },
+        typing: {
+          speed: 0.34,
+          amp: 0.072,
+          freq: 1.75,
+          rotSpeed: 0.09,
+          pulseSpeed: 1.5,
+          pulseAmp: 0.015,
+          haloSpread: 0.09,
+          coreGlow: 0.54,
+          auraScale: 1.04,
+          auraOpacity: 0.78,
+          placeholder: 'Ask ZOYA anything...',
+        },
+        listening: {
+          speed: 0.44,
+          amp: 0.092,
+          freq: 1.85,
+          rotSpeed: 0.11,
+          pulseSpeed: 2.2,
+          pulseAmp: 0.022,
+          haloSpread: 0.105,
+          coreGlow: 0.68,
+          auraScale: 1.08,
+          auraOpacity: 0.88,
+          placeholder: 'Listening... speak now',
+        },
+        thinking: {
+          speed: 0.56,
+          amp: 0.088,
+          freq: 2.05,
+          rotSpeed: 0.22,
+          pulseSpeed: 1.8,
+          pulseAmp: 0.018,
+          haloSpread: 0.082,
+          coreGlow: 0.82,
+          auraScale: 1.06,
+          auraOpacity: 0.85,
+          placeholder: 'ZOYA is thinking...',
+        },
+        speaking: {
+          speed: 0.48,
+          amp: 0.095,
+          freq: 1.9,
+          rotSpeed: 0.13,
+          pulseSpeed: 2.4,
+          pulseAmp: 0.024,
+          haloSpread: 0.11,
+          coreGlow: 0.75,
+          auraScale: 1.1,
+          auraOpacity: 0.9,
+          placeholder: 'Type to interrupt or ask more...',
+        },
+      };
+
+      // Resolve backend API URL: deployed URL from frontend/config.js, or local :8080 in dev
+      const API_BASE = (() => {
+        const configured = String(window.AI_TWIN_API_BASE || '').trim().replace(/\/+$/, '');
+        if (configured) return configured;
+        const { protocol, hostname } = window.location;
+        const isLoopback = hostname === '127.0.0.1' || hostname === 'localhost';
+        if (protocol === 'file:' || isLoopback) {
+          return 'http://127.0.0.1:8080';
+        }
+        console.warn(
+          'AI_TWIN_API_BASE is empty. Set window.AI_TWIN_API_BASE in frontend/config.js to your deployed Render backend URL.'
+        );
+        return '';
+      })();
+
+      const reducedMotionQuery =
+        window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+      let prefersReducedMotion = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+      if (reducedMotionQuery && reducedMotionQuery.addEventListener) {
+        reducedMotionQuery.addEventListener('change', (e) => {
+          prefersReducedMotion = e.matches;
+        });
+      }
+
+      // =========================================================================
+      // 2. APPLICATION STATE & DOM REFERENCES
+      // =========================================================================
+      let currentState = 'idle';
+      let isLandingMode = true;
+      let isVoiceEnabled = true;
+      let isListening = false;
+      let isFetching = false;
+      let isSpeaking = false;
+      let isPushToTalkActive = false;
+
+      let typingTimeout = null;
+      let toastTimer = null;
+      let lastUserMessage = '';
+
+      // Smoothly interpolated orb layout (starts smaller & slightly lower on landing)
+      let currentOrbScale = window.innerWidth < 640 ? 0.42 : 0.46;
+      let currentOrbY = window.innerWidth < 640 ? -0.14 : -0.16;
+
+      // Subtle Cursor Parallax Awareness (Desktop)
+      const mouseTarget = { x: 0, y: 0 };
+      const parallaxRot = { x: 0, y: 0 };
+      const parallaxPos = { x: 0, y: 0 };
+
+      // Live shader interpolation parameters
+      const liveParams = { ...STATE_PROFILES.idle };
+      let keystrokeImpulse = 0;
+      let speakingMotionScale = 1.0;
+      let conversationEpoch = 0;
+      let listenSessionId = 0;
+      let activeSegmentResolver = null;
+      let isMobileLayout = window.innerWidth < 640;
+      let isContextLost = false;
+      let draftPrefix = '';
+
+      // Audio / Speech-to-Motion Synchronization State
+      let sharedAudioCtx = null;
+      let ttsAnalyser = null;
+      let ttsTimeData = null;
+      let ttsFreqData = null;
+      let currentTtsSource = null;
+      let activeTtsControllers = new Set();
+      let activeStreamController = null;
+      let activeRevealRafId = 0;
+      let settleIdleTimer = null;
+      let speechEnergy = 0;
+      let speechRunId = 0;
+
+      // Live Microphone Audio Reactivity & Waveform State
+      let micStream = null;
+      let micSourceNode = null;
+      let micAnalyser = null;
+      let micTimeData = null;
+      let micFreqData = null;
+      let micEnergy = 0;
+
+      // Speech Recognition
+      let recognition = null;
+      let latestTranscript = '';
+
+      // Conversation History for Gemini Context
+      const conversationHistory = [];
+
+      // DOM Elements
+      const canvas = document.getElementById('orb-canvas');
+      const ambientAura = document.getElementById('ambient-aura');
+      const srAnnouncer = document.getElementById('sr-announcer');
+      const landingHero = document.getElementById('landing-hero');
+      const landingChips = document.getElementById('landing-chips');
+      const headerBrand = document.getElementById('header-brand');
+      const clearChatBtn = document.getElementById('clear-chat-btn');
+      const voiceToggleBtn = document.getElementById('voice-toggle-btn');
+      const iconVoiceOn = document.getElementById('icon-voice-on');
+      const iconVoiceOff = document.getElementById('icon-voice-off');
+      const toastBanner = document.getElementById('toast-banner');
+      const chatStream = document.getElementById('chat-stream');
+      const chatForm = document.getElementById('chat-form');
+      const chatInput = document.getElementById('chat-input');
+      const clearInputBtn = document.getElementById('clear-input-btn');
+      const micBtn = document.getElementById('mic-btn');
+      const sendBtn = document.getElementById('send-btn');
+      const iconSendArrow = document.getElementById('icon-send-arrow');
+      const iconStopSquare = document.getElementById('icon-stop-square');
+      const waveformWrap = document.getElementById('waveform-wrap');
+      const waveformCanvas = document.getElementById('mic-waveform');
+      const waveformCtx = waveformCanvas ? waveformCanvas.getContext('2d') : null;
+
+      // =========================================================================
+      // 3. HELPER UTILITIES & SUBTLE AMBIENT WEB AUDIO CHIMES
+      // =========================================================================
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      function autoResizeInput() {
+        if (!chatInput) return;
+        chatInput.style.height = 'auto';
+        const maxH = 132;
+        const nextH = Math.min(chatInput.scrollHeight, maxH);
+        chatInput.style.height = nextH + 'px';
+        chatInput.style.overflowY = chatInput.scrollHeight > maxH ? 'auto' : 'hidden';
+      }
+
+      function ensureAudioContext() {
+        if (!sharedAudioCtx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return null;
+          sharedAudioCtx = new AudioCtx();
+          ttsAnalyser = sharedAudioCtx.createAnalyser();
+          ttsAnalyser.fftSize = 256;
+          ttsAnalyser.smoothingTimeConstant = 0.65;
+          ttsAnalyser.connect(sharedAudioCtx.destination);
+          ttsTimeData = new Uint8Array(ttsAnalyser.fftSize);
+          ttsFreqData = new Uint8Array(ttsAnalyser.frequencyBinCount);
+        }
+        if (sharedAudioCtx.state === 'suspended') {
+          sharedAudioCtx.resume().catch(() => {});
+        }
+        return sharedAudioCtx;
+      }
+
+      function playSubtleChime(type) {
+        if (!isVoiceEnabled) return;
+        try {
+          const ctx = ensureAudioContext();
+          if (!ctx) return;
+          const now = ctx.currentTime;
+          const master = ctx.createGain();
+          master.gain.setValueAtTime(0.0001, now);
+          master.connect(ctx.destination);
+
+          const notes =
+            type === 'listen'
+              ? [523.25, 659.25] // C5 -> E5 soft airy lift
+              : type === 'ready'
+              ? [587.33, 880.0] // D5 -> A5 refined chime
+              : [440.0, 349.23]; // A4 -> F4 gentle settle
+
+          notes.forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.065);
+            g.gain.setValueAtTime(0.0001, now + idx * 0.065);
+            g.gain.exponentialRampToValueAtTime(0.028, now + idx * 0.065 + 0.025);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.065 + 0.24);
+            osc.connect(g);
+            g.connect(master);
+            osc.start(now + idx * 0.065);
+            osc.stop(now + idx * 0.065 + 0.26);
+          });
+
+          master.gain.setValueAtTime(1.0, now);
+        } catch (_) {
+          // Silently ignore if audio context is blocked before gesture
+        }
+      }
+
+      function showToast(message) {
+        if (!toastBanner) return;
+        toastBanner.textContent = message;
+        toastBanner.classList.remove('opacity-0', 'translate-y-2');
+        toastBanner.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastBanner.classList.add('opacity-0', 'translate-y-2');
+          toastBanner.classList.remove('opacity-100', 'translate-y-0');
+        }, 2600);
+      }
+
+      function announceForScreenReader(text) {
+        if (!srAnnouncer || !text) return;
+        srAnnouncer.textContent = '';
+        requestAnimationFrame(() => {
+          srAnnouncer.textContent = text;
+        });
+      }
+
+      async function copyTextToClipboard(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          try {
+            await navigator.clipboard.writeText(text);
+            showToast('Copied to clipboard');
+            return;
+          } catch (_) {}
+        }
+        let ta = null;
+        try {
+          ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          showToast(ok ? 'Copied to clipboard' : 'Unable to copy text');
+        } catch (_) {
+          showToast('Unable to copy text');
+        } finally {
+          if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+        }
+      }
+
+      function updateSendStopButton(showStop) {
+        if (!iconSendArrow || !iconStopSquare || !sendBtn) return;
+        if (showStop && chatInput.value.trim().length === 0) {
+          iconSendArrow.classList.add('hidden');
+          iconStopSquare.classList.remove('hidden');
+          sendBtn.title = 'Stop speaking';
+          sendBtn.setAttribute('aria-label', 'Stop speaking');
+        } else {
+          iconStopSquare.classList.add('hidden');
+          iconSendArrow.classList.remove('hidden');
+          sendBtn.title = 'Send message';
+          sendBtn.setAttribute('aria-label', 'Send message');
+        }
+      }
+
+      function setOrbState(nextState) {
+        if (!STATE_PROFILES[nextState]) return;
+        currentState = nextState;
+        const profile = STATE_PROFILES[nextState];
+
+        if (ambientAura) {
+          const auraScale = profile.auraScale * (isLandingMode ? 0.54 : 1.0);
+          ambientAura.style.transform = `translate(-50%, -50%) scale(${auraScale})`;
+          ambientAura.style.opacity = String(isLandingMode ? profile.auraOpacity * 0.8 : profile.auraOpacity);
+        }
+
+        if (chatInput) {
+          chatInput.placeholder = profile.placeholder;
+        }
+
+        updateSendStopButton(nextState === 'speaking');
+      }
+
+      // Smoothly transition from the landing page to the full active assistant view
+      function enterActiveMode() {
+        if (!isLandingMode) return;
+        isLandingMode = false;
+
+        if (landingHero) landingHero.classList.add('is-hidden');
+        if (landingChips) landingChips.classList.add('is-hidden');
+        if (headerBrand) {
+          headerBrand.classList.remove('opacity-0', '-translate-y-1.5');
+          headerBrand.classList.add('opacity-100', 'translate-y-0');
+        }
+        if (chatStream) chatStream.classList.remove('landing-collapsed');
+        setOrbState(currentState);
+      }
+
+      // Smoothly return to the landing page when conversation is cleared
+      function enterLandingMode() {
+        if (isLandingMode) return;
+        isLandingMode = true;
+
+        if (landingHero) landingHero.classList.remove('is-hidden');
+        if (landingChips) landingChips.classList.remove('is-hidden');
+        if (headerBrand) {
+          headerBrand.classList.add('opacity-0', '-translate-y-1.5');
+          headerBrand.classList.remove('opacity-100', 'translate-y-0');
+        }
+        if (chatStream) chatStream.classList.add('landing-collapsed');
+        setOrbState('idle');
+      }
+
+      // =========================================================================
+      // 4. CHAT BUBBLE RENDERING (NO LABELS / NO TIMESTAMPS)
+      // =========================================================================
+      function scrollChatToBottom(instant = false) {
+        if (!chatStream) return;
+        chatStream.scrollTo({
+          top: chatStream.scrollHeight,
+          behavior: instant ? 'auto' : 'smooth',
+        });
+      }
+
+      function createAiBubbleActions(getTextFn) {
+        const actions = document.createElement('div');
+        actions.className = 'bubble-actions flex items-center gap-1.5 pl-1';
+
+        const replayBtn = document.createElement('button');
+        replayBtn.type = 'button';
+        replayBtn.title = 'Replay voice';
+        replayBtn.setAttribute('aria-label', 'Replay voice');
+        replayBtn.className =
+          'w-7 h-7 rounded-full glass-surface flex items-center justify-center text-white/60 hover:text-cyanGlow transition-colors';
+        replayBtn.innerHTML =
+          '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+          '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>' +
+          '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path></svg>';
+        replayBtn.addEventListener('click', () => {
+          const val = getTextFn();
+          if (!val) return;
+          if (isFetching) {
+            showToast('Wait for ZOYA to finish replying');
+            return;
+          }
+          if (isListening) stopListening(false);
+          speakReply(val);
+        });
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.title = 'Copy reply';
+        copyBtn.setAttribute('aria-label', 'Copy reply');
+        copyBtn.className =
+          'w-7 h-7 rounded-full glass-surface flex items-center justify-center text-white/60 hover:text-white transition-colors';
+        copyBtn.innerHTML =
+          '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+          '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>' +
+          '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
+        copyBtn.addEventListener('click', () => {
+          copyTextToClipboard(getTextFn());
+        });
+
+        actions.appendChild(replayBtn);
+        actions.appendChild(copyBtn);
+        return actions;
+      }
+
+      function appendMessage(role, text) {
+        if (!chatStream) return null;
+
+        const row = document.createElement('div');
+        row.className =
+          role === 'user'
+            ? 'w-full flex justify-end bubble-enter'
+            : 'w-full flex justify-start bubble-enter ai-msg-group';
+
+        if (role === 'user') {
+          const bubble = document.createElement('div');
+          bubble.className = 'glass-bubble-user max-w-[84%] sm:max-w-[78%] break-words whitespace-pre-wrap';
+          bubble.textContent = text;
+          row.appendChild(bubble);
+        } else {
+          const wrap = document.createElement('div');
+          wrap.className = 'flex flex-col items-start max-w-[86%] sm:max-w-[80%] gap-1.5';
+
+          const bubble = document.createElement('div');
+          bubble.className = 'glass-bubble-ai break-words whitespace-pre-wrap';
+          bubble.textContent = text;
+
+          wrap.appendChild(bubble);
+          wrap.appendChild(createAiBubbleActions(() => bubble.textContent || ''));
+          row.appendChild(wrap);
+        }
+
+        chatStream.appendChild(row);
+        if (clearChatBtn) clearChatBtn.classList.remove('hidden');
+        scrollChatToBottom();
+        return row;
+      }
+
+      // Creates a live streaming AI bubble that updates smoothly as tokens arrive
+      function createStreamingAiBubble() {
+        const row = document.createElement('div');
+        row.className = 'w-full flex justify-start bubble-enter ai-msg-group';
+
+        const wrap = document.createElement('div');
+        wrap.className = 'flex flex-col items-start max-w-[86%] sm:max-w-[80%] gap-1.5';
+
+        const bubble = document.createElement('div');
+        bubble.className = 'glass-bubble-ai break-words whitespace-pre-wrap';
+        bubble.textContent = '';
+
+        wrap.appendChild(bubble);
+        row.appendChild(wrap);
+        chatStream.appendChild(row);
+        if (clearChatBtn) clearChatBtn.classList.remove('hidden');
+        scrollChatToBottom();
+
+        return {
+          row,
+          bubble,
+          update(text) {
+            bubble.textContent = text;
+            scrollChatToBottom(true);
+          },
+          finalize(finalText) {
+            bubble.textContent = finalText;
+            wrap.appendChild(createAiBubbleActions(() => finalText));
+            scrollChatToBottom();
+          },
+        };
+      }
+
+      function appendThinkingIndicator() {
+        const row = document.createElement('div');
+        row.className = 'w-full flex justify-start bubble-enter';
+        row.setAttribute('role', 'status');
+        row.setAttribute('aria-label', 'ZOYA is thinking');
+        row.innerHTML =
+          '<div class="glass-bubble-ai flex items-center gap-1.5 py-3.5 px-4">' +
+          '<span class="thinking-dot w-1.5 h-1.5 rounded-full bg-white/80"></span>' +
+          '<span class="thinking-dot w-1.5 h-1.5 rounded-full bg-white/80"></span>' +
+          '<span class="thinking-dot w-1.5 h-1.5 rounded-full bg-white/80"></span>' +
+          '</div>';
+        chatStream.appendChild(row);
+        scrollChatToBottom(true);
+        return row;
+      }
+
+      // =========================================================================
+      // 5. THREE.JS MULTI-LAYERED CYAN/TEAL PARTICLE ENERGY ORB
+      // =========================================================================
+      let scene, camera, renderer, orbGroup;
+      let shellUniforms, haloUniforms, coreUniforms;
+      let clock;
+
+      // Pointer drag & tap-to-talk interaction state
+      let isDragging = false;
+      let pointerMoved = false;
+      let pointerDownPos = { x: 0, y: 0 };
+      let targetDragRot = { x: 0, y: 0 };
+      let currentDragRot = { x: 0, y: 0 };
+      let autoRotY = 0;
+
+      const SIMPLEX_NOISE_GLSL = `
+        vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+        vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
+        vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }
+        vec4 taylorInvSqrt(vec4 r) { return 1.79284291400159 - 0.85373472095314 * r; }
+
+        float snoise(vec3 v) {
+          const vec2 C = vec2(1.0 / 6.0, 1.0 / 3.0);
+          const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+          vec3 i = floor(v + dot(v, C.yyy));
+          vec3 x0 = v - i + dot(i, C.xxx);
+          vec3 g = step(x0.yzx, x0.xyz);
+          vec3 l = 1.0 - g;
+          vec3 i1 = min(g.xyz, l.zxy);
+          vec3 i2 = max(g.xyz, l.zxy);
+          vec3 x1 = x0 - i1 + C.xxx;
+          vec3 x2 = x0 - i2 + C.yyy;
+          vec3 x3 = x0 - D.yyy;
+          i = mod289(i);
+          vec4 p = permute(permute(permute(
+                    i.z + vec4(0.0, i1.z, i2.z, 1.0))
+                  + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+                  + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+          float n_ = 0.142857142857;
+          vec3 ns = n_ * D.wyz - D.xzx;
+          vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+          vec4 x_ = floor(j * ns.z);
+          vec4 y_ = floor(j - 7.0 * x_);
+          vec4 x = x_ * ns.x + ns.yyyy;
+          vec4 y = y_ * ns.x + ns.yyyy;
+          vec4 h = 1.0 - abs(x) - abs(y);
+          vec4 b0 = vec4(x.xy, y.xy);
+          vec4 b1 = vec4(x.zw, y.zw);
+          vec4 s0 = floor(b0) * 2.0 + 1.0;
+          vec4 s1 = floor(b1) * 2.0 + 1.0;
+          vec4 sh = -step(h, vec4(0.0));
+          vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+          vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+          vec3 p0 = vec3(a0.xy, h.x);
+          vec3 p1 = vec3(a0.zw, h.y);
+          vec3 p2 = vec3(a1.xy, h.z);
+          vec3 p3 = vec3(a1.zw, h.w);
+          vec4 norm = taylorInvSqrt(vec4(dot(p0, p0), dot(p1, p1), dot(p2, p2), dot(p3, p3)));
+          p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+          vec4 m = max(0.6 - vec4(dot(x0, x0), dot(x1, x1), dot(x2, x2), dot(x3, x3)), 0.0);
+          m = m * m;
+          return 42.0 * dot(m * m, vec4(dot(p0, x0), dot(p1, x1), dot(p2, x2), dot(p3, x3)));
+        }
+      `;
+
+      const ORB_VERTEX_SHADER = `
+        uniform float uTime;
+        uniform float uAmp;
+        uniform float uFreq;
+        uniform float uPulse;
+        uniform float uHaloSpread;
+        uniform float uAudioLevel;
+        uniform float uPixelRatio;
+        uniform float uIsHalo;
+
+        attribute float aSeed;
+        attribute float aSize;
+
+        varying float vDisp;
+        varying float vFresnel;
+        varying float vSeed;
+        varying float vHeight;
+
+        ${SIMPLEX_NOISE_GLSL}
+
+        void main() {
+          vSeed = aSeed;
+          vec3 dir = position / max(length(position), 0.0001);
+          vHeight = dir.y;
+
+          // Layered organic 3D noise with subtle audio-reactive modulation
+          float t = uTime;
+          float n1 = snoise(dir * uFreq + vec3(t * 0.55, -t * 0.42, t * 0.35));
+          float n2 = snoise(dir * (uFreq * 2.15) - vec3(t * 0.85, t * 0.65, -t * 0.5)) * 0.42;
+          float n = n1 + n2;
+
+          // Strictly small, refined displacement + gentle audio envelope ripple
+          float audioRipple = uAudioLevel * (0.048 + 0.032 * sin(dir.y * 5.0 + t * 5.5));
+          float disp = n * uAmp + uPulse + audioRipple;
+
+          float baseRadius = 1.08 + uIsHalo * (0.065 + uHaloSpread * (0.45 + 0.55 * aSeed));
+          vec3 displaced = dir * (baseRadius + disp * (1.0 + uIsHalo * 0.42));
+
+          vec4 mvPosition = modelViewMatrix * vec4(displaced, 1.0);
+          vec3 viewDir = normalize(-mvPosition.xyz);
+          vec3 viewNormal = normalize(normalMatrix * dir);
+          vFresnel = pow(1.0 - abs(dot(viewDir, viewNormal)), 1.75);
+          vDisp = n;
+
+          float basePtSize = aSize * (1.0 + vFresnel * 0.42 + uAudioLevel * 0.25);
+          gl_PointSize = clamp(basePtSize * uPixelRatio * (3.2 / max(1.2, -mvPosition.z)), 1.0, 9.5);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `;
+
+      const ORB_FRAGMENT_SHADER = `
+        uniform float uCoreGlow;
+        uniform float uAudioLevel;
+        uniform float uIsHalo;
+
+        varying float vDisp;
+        varying float vFresnel;
+        varying float vSeed;
+        varying float vHeight;
+
+        void main() {
+          vec2 uv = gl_PointCoord - 0.5;
+          float d = length(uv);
+          if (d > 0.5) discard;
+
+          float softDot = smoothstep(0.5, 0.06, d);
+
+          // Rich deep ocean teal -> vibrant cyan -> electric turquoise -> ice-white rim
+          vec3 deepTeal   = vec3(0.02, 0.24, 0.36);
+          vec3 cyanCore   = vec3(0.00, 0.78, 0.96);
+          vec3 turquoise  = vec3(0.08, 0.95, 0.85);
+          vec3 iceWhite   = vec3(0.84, 0.98, 1.00);
+
+          float ridge = smoothstep(-0.35, 0.78, vDisp);
+          vec3 col = mix(deepTeal, cyanCore, clamp(ridge * 0.85 + 0.15, 0.0, 1.0));
+          col = mix(col, turquoise, smoothstep(-0.2, 0.85, vHeight * 0.5 + ridge * 0.65) * 0.65);
+          col = mix(col, iceWhite, clamp(vFresnel * (0.58 + uAudioLevel * 0.32) + ridge * 0.22, 0.0, 0.92));
+
+          float alpha = softDot * (0.34 + vFresnel * 0.56 + ridge * 0.18);
+          alpha *= uIsHalo > 0.5 ? (0.42 + uCoreGlow * 0.24) : (0.68 + uCoreGlow * 0.22);
+          alpha = clamp(alpha, 0.0, 0.95);
+
+          gl_FragColor = vec4(col, alpha);
+        }
+      `;
+
+      const CORE_VERTEX_SHADER = `
+        uniform float uTime;
+        uniform float uPixelRatio;
+        attribute float aSeed;
+        attribute float aSize;
+        varying float vTwinkle;
+
+        void main() {
+          vec3 pos = position;
+          float angle = uTime * (0.14 + aSeed * 0.18);
+          float c = cos(angle);
+          float s = sin(angle);
+          pos.xz = mat2(c, -s, s, c) * pos.xz;
+          pos.y += sin(uTime * 0.8 + aSeed * 12.0) * 0.025;
+
+          vTwinkle = 0.45 + 0.55 * sin(uTime * (1.4 + aSeed * 2.2) + aSeed * 31.4);
+          vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
+          gl_PointSize = clamp(aSize * uPixelRatio * (3.0 / max(1.2, -mvPosition.z)), 1.0, 6.5);
+          gl_Position = projectionMatrix * mvPosition;
+        }
+      `;
+
+      const CORE_FRAGMENT_SHADER = `
+        uniform float uCoreGlow;
+        varying float vTwinkle;
+
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          if (d > 0.5) discard;
+          float glow = smoothstep(0.5, 0.02, d);
+          vec3 col = mix(vec3(0.08, 0.92, 0.98), vec3(0.92, 0.99, 1.0), glow);
+          float alpha = glow * vTwinkle * (0.35 + uCoreGlow * 0.5);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `;
+
+      function buildFibonacciSpherePoints(count, sizeMin, sizeMax) {
+        const positions = new Float32Array(count * 3);
+        const seeds = new Float32Array(count);
+        const sizes = new Float32Array(count);
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+        for (let i = 0; i < count; i++) {
+          const y = 1 - (i / (count - 1)) * 2;
+          const r = Math.sqrt(Math.max(0, 1 - y * y));
+          const theta = goldenAngle * i;
+
+          positions[i * 3] = Math.cos(theta) * r;
+          positions[i * 3 + 1] = y;
+          positions[i * 3 + 2] = Math.sin(theta) * r;
+          seeds[i] = Math.random();
+          sizes[i] = sizeMin + Math.random() * (sizeMax - sizeMin);
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+        geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        return geo;
+      }
+
+      function buildCoreSparkPoints(count) {
+        const positions = new Float32Array(count * 3);
+        const seeds = new Float32Array(count);
+        const sizes = new Float32Array(count);
+
+        for (let i = 0; i < count; i++) {
+          const u = Math.random();
+          const v = Math.random();
+          const theta = 2 * Math.PI * u;
+          const phi = Math.acos(2 * v - 1);
+          const radius = 0.14 + Math.pow(Math.random(), 0.7) * 0.76;
+
+          positions[i * 3] = radius * Math.sin(phi) * Math.cos(theta);
+          positions[i * 3 + 1] = radius * Math.sin(phi) * Math.sin(theta);
+          positions[i * 3 + 2] = radius * Math.cos(phi);
+          seeds[i] = Math.random();
+          sizes[i] = 1.2 + Math.random() * 2.2;
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+        geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        return geo;
+      }
+
+      function initThreeOrb() {
+        if (!canvas) return;
+        if (typeof THREE === 'undefined') {
+          console.error('Three.js failed to load from /vendor/three.min.js.');
+          showToast('3D engine failed to load. Check server and refresh.');
+          return;
+        }
+        try {
+          isMobileLayout = window.innerWidth < 640;
+          scene = new THREE.Scene();
+          camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+          camera.position.z = isMobileLayout ? 4.65 : 4.05;
+
+          renderer = new THREE.WebGLRenderer({
+            canvas,
+            alpha: true,
+            antialias: true,
+            powerPreference: 'high-performance',
+          });
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+          canvas.addEventListener('webglcontextlost', (e) => {
+            e.preventDefault();
+            isContextLost = true;
+            showToast('Graphics paused — restoring orb...');
+          });
+          canvas.addEventListener('webglcontextrestored', () => {
+            isContextLost = false;
+            showToast('Graphics restored');
+          });
+
+          orbGroup = new THREE.Group();
+          orbGroup.position.y = currentOrbY;
+          orbGroup.scale.setScalar(currentOrbScale);
+          scene.add(orbGroup);
+
+          const pixelRatio = renderer.getPixelRatio();
+          const isMobile = window.innerWidth < 640;
+
+          // Layer 1: Dense Primary Particle Shell
+          const shellGeo = buildFibonacciSpherePoints(isMobile ? 9000 : 14500, 1.35, 2.55);
+          shellUniforms = {
+            uTime: { value: 0 },
+            uAmp: { value: liveParams.amp },
+            uFreq: { value: liveParams.freq },
+            uPulse: { value: 0 },
+            uHaloSpread: { value: liveParams.haloSpread },
+            uAudioLevel: { value: 0 },
+            uCoreGlow: { value: liveParams.coreGlow },
+            uPixelRatio: { value: pixelRatio },
+            uIsHalo: { value: 0.0 },
+          };
+          const shellMat = new THREE.ShaderMaterial({
+            vertexShader: ORB_VERTEX_SHADER,
+            fragmentShader: ORB_FRAGMENT_SHADER,
+            uniforms: shellUniforms,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          orbGroup.add(new THREE.Points(shellGeo, shellMat));
+
+          // Layer 2: Outer Wispy Halo Ridge Layer
+          const haloGeo = buildFibonacciSpherePoints(isMobile ? 3600 : 5800, 1.15, 2.25);
+          haloUniforms = {
+            uTime: { value: 0 },
+            uAmp: { value: liveParams.amp },
+            uFreq: { value: liveParams.freq * 1.12 },
+            uPulse: { value: 0 },
+            uHaloSpread: { value: liveParams.haloSpread },
+            uAudioLevel: { value: 0 },
+            uCoreGlow: { value: liveParams.coreGlow },
+            uPixelRatio: { value: pixelRatio },
+            uIsHalo: { value: 1.0 },
+          };
+          const haloMat = new THREE.ShaderMaterial({
+            vertexShader: ORB_VERTEX_SHADER,
+            fragmentShader: ORB_FRAGMENT_SHADER,
+            uniforms: haloUniforms,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          orbGroup.add(new THREE.Points(haloGeo, haloMat));
+
+          // Layer 3: Inner Star-like Core Sparks
+          const coreGeo = buildCoreSparkPoints(isMobile ? 220 : 340);
+          coreUniforms = {
+            uTime: { value: 0 },
+            uCoreGlow: { value: liveParams.coreGlow },
+            uPixelRatio: { value: pixelRatio },
+          };
+          const coreMat = new THREE.ShaderMaterial({
+            vertexShader: CORE_VERTEX_SHADER,
+            fragmentShader: CORE_FRAGMENT_SHADER,
+            uniforms: coreUniforms,
+            transparent: true,
+            depthWrite: false,
+            blending: THREE.AdditiveBlending,
+          });
+          orbGroup.add(new THREE.Points(coreGeo, coreMat));
+
+          clock = new THREE.Clock();
+          bindOrbPointerControls();
+          window.addEventListener('resize', handleResize);
+          animateOrb();
+        } catch (err) {
+          console.error('Three.js initialization error:', err);
+        }
+      }
+
+      function handleResize() {
+        if (!renderer || !camera) return;
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        isMobileLayout = width < 640;
+        const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+
+        renderer.setPixelRatio(pixelRatio);
+        renderer.setSize(width, height, false);
+        camera.aspect = width / height;
+        camera.position.z = isMobileLayout ? 4.65 : 4.05;
+        camera.updateProjectionMatrix();
+
+        if (shellUniforms) shellUniforms.uPixelRatio.value = pixelRatio;
+        if (haloUniforms) haloUniforms.uPixelRatio.value = pixelRatio;
+        if (coreUniforms) coreUniforms.uPixelRatio.value = pixelRatio;
+      }
+
+      function bindOrbPointerControls() {
+        if (!canvas) return;
+
+        const onDown = (x, y) => {
+          isDragging = true;
+          pointerMoved = false;
+          pointerDownPos = { x, y };
+        };
+
+        const onMove = (x, y) => {
+          // Update subtle cursor parallax target on desktop
+          if (window.innerWidth >= 640) {
+            mouseTarget.x = (x / window.innerWidth) * 2 - 1;
+            mouseTarget.y = -((y / window.innerHeight) * 2 - 1);
+          }
+
+          if (!isDragging) return;
+          const dx = x - pointerDownPos.x;
+          const dy = y - pointerDownPos.y;
+          if (Math.hypot(dx, dy) > 6) pointerMoved = true;
+          targetDragRot.y += dx * 0.0045;
+          targetDragRot.x = Math.max(-0.75, Math.min(0.75, targetDragRot.x + dy * 0.0045));
+          pointerDownPos = { x, y };
+        };
+
+        const onUp = () => {
+          if (!isDragging) return;
+          isDragging = false;
+          // Quick tap on the orb toggles listening or interrupts active speech/stream
+          if (!pointerMoved) {
+            if (isSpeaking || isFetching) {
+              cancelSpeech();
+              if (activeStreamController) {
+                try {
+                  activeStreamController.abort();
+                } catch (_) {}
+                activeStreamController = null;
+              }
+              playSubtleChime('stop');
+              setOrbState('idle');
+            } else {
+              toggleListening();
+            }
+          }
+        };
+
+        canvas.addEventListener('mousedown', (e) => onDown(e.clientX, e.clientY));
+        window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+        window.addEventListener('mouseup', onUp);
+        window.addEventListener('blur', () => {
+          isDragging = false;
+          if (isPushToTalkActive) {
+            isPushToTalkActive = false;
+            stopListening(true);
+          }
+        });
+        document.addEventListener('mouseleave', () => {
+          mouseTarget.x = 0;
+          mouseTarget.y = 0;
+        });
+
+        canvas.addEventListener(
+          'touchstart',
+          (e) => {
+            if (e.touches.length === 1) {
+              onDown(e.touches[0].clientX, e.touches[0].clientY);
+            }
+          },
+          { passive: true }
+        );
+        window.addEventListener(
+          'touchmove',
+          (e) => {
+            if (isDragging && e.touches.length === 1) {
+              onMove(e.touches[0].clientX, e.touches[0].clientY);
+            }
+          },
+          { passive: true }
+        );
+        window.addEventListener('touchend', onUp, { passive: true });
+        window.addEventListener('touchcancel', () => {
+          isDragging = false;
+        }, { passive: true });
+      }
+
+      // Compute real-time audio energy from either TTS playback or live microphone
+      function sampleAudioEnergy(dt) {
+        let targetEnergy = 0;
+
+        if (isSpeaking && currentTtsSource && ttsAnalyser && ttsFreqData && ttsTimeData) {
+          // Real-time combined time-domain RMS + vocal-band FFT energy from Aoede audio
+          ttsAnalyser.getByteTimeDomainData(ttsTimeData);
+          let sumTimeSq = 0;
+          for (let i = 0; i < ttsTimeData.length; i++) {
+            const c = (ttsTimeData[i] - 128) / 128;
+            sumTimeSq += c * c;
+          }
+          const timeRms = Math.sqrt(sumTimeSq / ttsTimeData.length);
+          const normTime = Math.min(1.0, Math.max(0, (timeRms - 0.01) * 5.6));
+
+          ttsAnalyser.getByteFrequencyData(ttsFreqData);
+          let sumFreqSq = 0;
+          const bins = Math.min(ttsFreqData.length, 48);
+          for (let i = 1; i < bins; i++) {
+            const norm = ttsFreqData[i] / 255;
+            sumFreqSq += norm * norm;
+          }
+          const freqRms = Math.sqrt(sumFreqSq / Math.max(1, bins - 1));
+          const normFreq = Math.min(1.0, freqRms * 1.85);
+
+          targetEnergy = Math.min(1.0, normTime * 0.55 + normFreq * 0.45);
+          const rate = targetEnergy > speechEnergy ? 20.0 : 9.0;
+          speechEnergy = lerp(speechEnergy, targetEnergy, 1 - Math.exp(-dt * rate));
+          return speechEnergy;
+        }
+
+        speechEnergy = lerp(speechEnergy, 0, 1 - Math.exp(-dt * 10));
+
+        if (isListening && micAnalyser && micTimeData) {
+          micAnalyser.getByteTimeDomainData(micTimeData);
+          let sumSq = 0;
+          for (let i = 0; i < micTimeData.length; i++) {
+            const centered = (micTimeData[i] - 128) / 128;
+            sumSq += centered * centered;
+          }
+          const rms = Math.sqrt(sumSq / micTimeData.length);
+          const normMic = Math.min(1.0, Math.max(0, (rms - 0.012) * 5.8));
+          micEnergy = lerp(micEnergy, normMic, 1 - Math.exp(-dt * 18));
+          return micEnergy;
+        }
+
+        micEnergy = lerp(micEnergy, 0, 1 - Math.exp(-dt * 10));
+        return Math.max(speechEnergy, micEnergy);
+      }
+
+      // Render the subtle translucent reactive audio waveform inside the glass pill
+      function renderMicWaveform() {
+        if (!waveformCtx || !waveformCanvas || !isListening) return;
+        const w = waveformCanvas.width;
+        const h = waveformCanvas.height;
+        waveformCtx.clearRect(0, 0, w, h);
+
+        const bars = 13;
+        const gap = 4;
+        const barW = (w - gap * (bars - 1)) / bars;
+        const midY = h / 2;
+
+        if (micAnalyser && micFreqData) {
+          micAnalyser.getByteFrequencyData(micFreqData);
+        }
+
+        for (let i = 0; i < bars; i++) {
+          const edgeDist = Math.abs(i - (bars - 1) / 2) / ((bars - 1) / 2);
+          const envelope = Math.cos(edgeDist * Math.PI * 0.48);
+
+          let level = 0.14;
+          if (micAnalyser && micFreqData) {
+            const binIdx = 2 + Math.floor((i / bars) * 24);
+            level = Math.max(0.12, (micFreqData[binIdx] || 0) / 255);
+          } else {
+            level = 0.18 + Math.abs(Math.sin(performance.now() * 0.006 + i * 0.65)) * 0.35;
+          }
+
+          const barH = Math.max(3, level * envelope * (h - 6));
+          const x = i * (barW + gap);
+          const y = midY - barH / 2;
+
+          const grad = waveformCtx.createLinearGradient(x, y, x, y + barH);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+          grad.addColorStop(0.5, 'rgba(0, 229, 255, 0.9)');
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0.7)');
+
+          waveformCtx.fillStyle = grad;
+          waveformCtx.beginPath();
+          if (typeof waveformCtx.roundRect === 'function') {
+            waveformCtx.roundRect(x, y, barW, barH, barW / 2);
+          } else {
+            waveformCtx.rect(x, y, barW, barH);
+          }
+          waveformCtx.fill();
+        }
+      }
+
+      let shaderTime = 0;
+
+      function animateOrb() {
+        requestAnimationFrame(animateOrb);
+        if (isContextLost || !renderer || !scene || !camera || !orbGroup) return;
+
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const elapsed = clock.elapsedTime;
+        const target = STATE_PROFILES[currentState] || STATE_PROFILES.idle;
+        const smooth = 1 - Math.exp(-dt * 4.5);
+
+        // Smoothly cut orb & audio-reactive motion by 50% while AI is speaking (and respect reduced motion)
+        const targetSpeakingScale = currentState === 'speaking' ? 0.5 : 1.0;
+        speakingMotionScale = lerp(speakingMotionScale, targetSpeakingScale, smooth);
+        const motionScale = (prefersReducedMotion ? 0.35 : 1.0) * speakingMotionScale;
+
+        liveParams.speed = lerp(liveParams.speed, target.speed * motionScale, smooth);
+        liveParams.amp = lerp(liveParams.amp, target.amp * motionScale, smooth);
+        liveParams.freq = lerp(liveParams.freq, target.freq, smooth);
+        liveParams.rotSpeed = lerp(liveParams.rotSpeed, target.rotSpeed * motionScale, smooth);
+        liveParams.pulseSpeed = lerp(liveParams.pulseSpeed, target.pulseSpeed, smooth);
+        liveParams.pulseAmp = lerp(liveParams.pulseAmp, target.pulseAmp * motionScale, smooth);
+        liveParams.haloSpread = lerp(liveParams.haloSpread, target.haloSpread, smooth);
+        liveParams.coreGlow = lerp(liveParams.coreGlow, target.coreGlow, smooth);
+
+        // Decay delicate keystroke micro-ripple
+        keystrokeImpulse = Math.max(0, keystrokeImpulse - dt * 2.8);
+
+        // Real-time vocal / microphone energy sync (smoothly halved while speaking)
+        const rawAudio = sampleAudioEnergy(dt);
+        const activeAudio = rawAudio * motionScale;
+        if (isListening) renderMicWaveform();
+
+        shaderTime += dt * (liveParams.speed + activeAudio * 0.28);
+        autoRotY += dt * liveParams.rotSpeed;
+
+        currentDragRot.x = lerp(currentDragRot.x, targetDragRot.x, 1 - Math.exp(-dt * 6));
+        currentDragRot.y = lerp(currentDragRot.y, targetDragRot.y, 1 - Math.exp(-dt * 6));
+        if (!isDragging) {
+          targetDragRot.x = lerp(targetDragRot.x, 0, dt * 0.6);
+        }
+
+        // Subtle Cursor Parallax Awareness (gentle organic lean toward pointer)
+        const parallaxSmooth = 1 - Math.exp(-dt * 3.2);
+        const targetParRotY = isDragging ? 0 : mouseTarget.x * 0.14 * motionScale;
+        const targetParRotX = isDragging ? 0 : -mouseTarget.y * 0.1 * motionScale;
+        const targetParPosX = isDragging ? 0 : mouseTarget.x * 0.055 * motionScale;
+        const targetParPosY = isDragging ? 0 : mouseTarget.y * 0.04 * motionScale;
+
+        parallaxRot.x = lerp(parallaxRot.x, targetParRotX, parallaxSmooth);
+        parallaxRot.y = lerp(parallaxRot.y, targetParRotY, parallaxSmooth);
+        parallaxPos.x = lerp(parallaxPos.x, targetParPosX, parallaxSmooth);
+        parallaxPos.y = lerp(parallaxPos.y, targetParPosY, parallaxSmooth);
+
+        const pulseVal =
+          Math.sin(elapsed * liveParams.pulseSpeed) * liveParams.pulseAmp +
+          keystrokeImpulse * 0.022 * motionScale;
+
+        // Update Primary Shell Uniforms
+        shellUniforms.uTime.value = shaderTime;
+        shellUniforms.uAmp.value = liveParams.amp;
+        shellUniforms.uFreq.value = liveParams.freq;
+        shellUniforms.uPulse.value = pulseVal;
+        shellUniforms.uHaloSpread.value = liveParams.haloSpread;
+        shellUniforms.uAudioLevel.value = activeAudio;
+        shellUniforms.uCoreGlow.value = liveParams.coreGlow;
+
+        // Update Outer Halo Uniforms
+        haloUniforms.uTime.value = shaderTime * 1.08 + 1.4;
+        haloUniforms.uAmp.value = liveParams.amp * 1.06;
+        haloUniforms.uFreq.value = liveParams.freq * 1.12;
+        haloUniforms.uPulse.value = pulseVal * 1.15;
+        haloUniforms.uHaloSpread.value = liveParams.haloSpread + activeAudio * 0.045;
+        haloUniforms.uAudioLevel.value = activeAudio;
+        haloUniforms.uCoreGlow.value = liveParams.coreGlow;
+
+        // Update Core Sparks Uniforms
+        coreUniforms.uTime.value = elapsed;
+        coreUniforms.uCoreGlow.value = liveParams.coreGlow + rawAudio * 0.25;
+
+        // Smoothly interpolate orb scale & vertical position between landing and active views
+        const targetScale = isLandingMode ? (isMobileLayout ? 0.42 : 0.46) : 1.0;
+        const targetY = isLandingMode ? (isMobileLayout ? -0.14 : -0.16) : (isMobileLayout ? 0.22 : 0.18);
+        const layoutSmooth = 1 - Math.exp(-dt * 4.2);
+
+        currentOrbScale = lerp(currentOrbScale, targetScale, layoutSmooth);
+        currentOrbY = lerp(currentOrbY, targetY, layoutSmooth);
+
+        // Very small, calm levitation + subtle cursor awareness (50% calmer while speaking)
+        const levitation = Math.sin(elapsed * 0.85) * 0.025 * motionScale;
+        orbGroup.scale.setScalar(currentOrbScale);
+        orbGroup.position.x = parallaxPos.x;
+        orbGroup.position.y = currentOrbY + levitation + parallaxPos.y;
+        orbGroup.rotation.y = autoRotY + currentDragRot.y + parallaxRot.y;
+        orbGroup.rotation.x = currentDragRot.x + parallaxRot.x;
+
+        renderer.render(scene, camera);
+      }
+
+      // =========================================================================
+      // 6. LIVE MICROPHONE ANALYSER & SPEECH RECOGNITION (VOICE INPUT)
+      // =========================================================================
+      async function startMicAnalyser(sessionId) {
+        let localStream = null;
+        try {
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+          const ctx = ensureAudioContext();
+          if (!ctx) return;
+
+          localStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+
+          if (!isListening || sessionId !== listenSessionId) {
+            localStream.getTracks().forEach((track) => track.stop());
+            return;
+          }
+
+          micStream = localStream;
+          micSourceNode = ctx.createMediaStreamSource(micStream);
+          micAnalyser = ctx.createAnalyser();
+          micAnalyser.fftSize = 256;
+          micAnalyser.smoothingTimeConstant = 0.78;
+          micSourceNode.connect(micAnalyser);
+
+          micTimeData = new Uint8Array(micAnalyser.fftSize);
+          micFreqData = new Uint8Array(micAnalyser.frequencyBinCount);
+        } catch (_) {
+          if (localStream) localStream.getTracks().forEach((track) => track.stop());
+        }
+      }
+
+      function stopMicAnalyser() {
+        if (micSourceNode) {
+          try {
+            micSourceNode.disconnect();
+          } catch (_) {}
+          micSourceNode = null;
+        }
+        if (micStream) {
+          micStream.getTracks().forEach((track) => {
+            try {
+              track.stop();
+            } catch (_) {}
+          });
+          micStream = null;
+        }
+        micAnalyser = null;
+        micTimeData = null;
+        micFreqData = null;
+        micEnergy = 0;
+
+        if (waveformCtx && waveformCanvas) {
+          waveformCtx.clearRect(0, 0, waveformCanvas.width, waveformCanvas.height);
+        }
+      }
+
+      function startListening() {
+        if (isListening) return;
+
+        unlockSpeechSynthesis();
+        cancelSpeech();
+
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechRec) {
+          showToast('Voice input is not supported in this browser');
+          return;
+        }
+
+        try {
+          const myListenSession = ++listenSessionId;
+          draftPrefix = chatInput.value.trim();
+
+          recognition = new SpeechRec();
+          recognition.continuous = true;
+          recognition.interimResults = true;
+          recognition.lang = 'en-US';
+
+          latestTranscript = '';
+          isListening = true;
+
+          if (micBtn) micBtn.classList.add('mic-btn-active');
+          if (waveformWrap) waveformWrap.classList.add('is-active');
+          setOrbState('listening');
+          playSubtleChime('listen');
+          startMicAnalyser(myListenSession);
+
+          let finalTranscript = '';
+          recognition.onresult = (event) => {
+            if (myListenSession !== listenSessionId) return;
+            let interim = '';
+            for (let i = event.resultIndex; i < event.results.length; i++) {
+              const seg = event.results[i][0].transcript;
+              if (event.results[i].isFinal) {
+                finalTranscript += seg;
+              } else {
+                interim += seg;
+              }
+            }
+            const spoken = (finalTranscript || interim).trim();
+            latestTranscript = [draftPrefix, spoken].filter(Boolean).join(' ');
+            chatInput.value = latestTranscript;
+            autoResizeInput();
+            toggleClearInputVisibility();
+            keystrokeImpulse = Math.min(1.0, keystrokeImpulse + 0.35);
+          };
+
+          recognition.onerror = (event) => {
+            if (myListenSession !== listenSessionId) return;
+            if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+              showToast('Microphone permission denied');
+            }
+            stopListening(false);
+          };
+
+          recognition.onend = () => {
+            if (myListenSession !== listenSessionId) return;
+            if (isListening && !isPushToTalkActive) {
+              stopListening(true);
+            }
+          };
+
+          recognition.start();
+        } catch (_) {
+          stopListening(false);
+          showToast('Unable to start microphone');
+        }
+      }
+
+      function stopListening(shouldSubmit = false) {
+        if (!isListening) return;
+
+        listenSessionId++;
+        isListening = false;
+        isPushToTalkActive = false;
+
+        if (micBtn) micBtn.classList.remove('mic-btn-active');
+        if (waveformWrap) waveformWrap.classList.remove('is-active');
+        stopMicAnalyser();
+
+        if (recognition) {
+          const rec = recognition;
+          recognition = null;
+          try {
+            rec.onresult = null;
+            rec.onerror = null;
+            rec.onend = null;
+            rec.stop();
+          } catch (_) {}
+        }
+
+        const finalText = (latestTranscript || chatInput.value || '').trim();
+        latestTranscript = '';
+        draftPrefix = '';
+
+        if (shouldSubmit && finalText) {
+          handleUserSubmission(finalText);
+        } else if (!isFetching && !isSpeaking) {
+          setOrbState('idle');
+        }
+      }
+
+      function toggleListening() {
+        if (isListening) {
+          stopListening(true);
+        } else {
+          startListening();
+        }
+      }
+
+      // =========================================================================
+      // 7. SYNCHRONIZED AOEDE VOICE ENGINE (EXACT START + WORD-WEIGHTED REVEAL)
+      //    Configured in /voice-config.json (multi-model Gemini Aoede pool)
+      // =========================================================================
+      function unlockSpeechSynthesis() {
+        ensureAudioContext();
+      }
+
+      function cleanTextForSpeech(text) {
+        return String(text || '')
+          .replace(/```[\s\S]*?```/g, ' ')
+          .replace(/`([^`]+)`/g, '$1')
+          .replace(/https?:\/\/\S+/g, '')
+          .replace(/(^|\n)\s*[-*•]\s+/g, '$1')
+          .replace(/(^|\n)\s*>\s*/g, '$1')
+          .replace(/[*#_~]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      // Compute normalized reveal thresholds (0..1) per token weighted by spoken length & punctuation pauses
+      function buildTimedTokens(fullText) {
+        const rawTokens = String(fullText || '').split(/(\s+)/);
+        const items = rawTokens.map((tok) => {
+          if (!tok || /^\s+$/.test(tok)) {
+            return { text: tok, isWord: false, weight: 0, threshold: 0 };
+          }
+          if (/^https?:\/\//i.test(tok)) {
+            // URLs are skipped by TTS -> reveal immediately with surrounding words
+            return { text: tok, isWord: true, weight: 0, threshold: 0 };
+          }
+          const stripped = tok.replace(/[^a-zA-Z0-9'-]/g, '');
+          let weight = Math.max(2.0, stripped.length * 1.0);
+          if (/[.!?]+['")\]\s]*$/.test(tok)) weight += 6.5;
+          else if (/[,;:\u2014]+['")\]\s]*$/.test(tok)) weight += 3.2;
+          return { text: tok, isWord: true, weight, threshold: 0 };
+        });
+
+        const totalWeight = items.reduce((sum, it) => sum + it.weight, 0) || 1;
+        let cumulative = 0;
+        let sawFirstWord = false;
+        for (const it of items) {
+          if (it.isWord && !sawFirstWord) {
+            // First spoken word MUST appear at exact t = 0 alongside first syllable
+            it.threshold = 0;
+            sawFirstWord = true;
+          } else {
+            it.threshold = cumulative / totalWeight;
+          }
+          cumulative += it.weight;
+        }
+        return items;
+      }
+
+      function cancelSpeech() {
+        speechRunId++;
+        isSpeaking = false;
+        speechEnergy = 0;
+        clearTimeout(settleIdleTimer);
+        settleIdleTimer = null;
+
+        if (activeRevealRafId) {
+          cancelAnimationFrame(activeRevealRafId);
+          activeRevealRafId = 0;
+        }
+
+        activeTtsControllers.forEach((ctrl) => {
+          try {
+            ctrl.abort();
+          } catch (_) {}
+        });
+        activeTtsControllers.clear();
+
+        if (currentTtsSource) {
+          try {
+            currentTtsSource.onended = null;
+            currentTtsSource.stop();
+            currentTtsSource.disconnect();
+          } catch (_) {}
+          currentTtsSource = null;
+        }
+
+        if (activeSegmentResolver) {
+          const done = activeSegmentResolver;
+          activeSegmentResolver = null;
+          done();
+        }
+        updateSendStopButton(false);
+      }
+
+      // Fetch a single buffered Aoede WAV clip for the entire reply (1 request = lower quota & exact duration!)
+      async function fetchAoedeAudioBuffer(cleanText, ctx, { timeoutMs = 28000 } = {}) {
+        const controller = new AbortController();
+        activeTtsControllers.add(controller);
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+        try {
+          const res = await fetch(`${API_BASE}/api/tts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: cleanText }),
+            signal: controller.signal,
+          });
+          if (!res.ok) return null;
+          const wavBytes = await res.arrayBuffer();
+          if (!wavBytes || wavBytes.byteLength < 44) return null;
+          return await ctx.decodeAudioData(wavBytes.slice(0));
+        } catch (_) {
+          return null;
+        } finally {
+          clearTimeout(timer);
+          activeTtsControllers.delete(controller);
+        }
+      }
+
+      function scheduleReturnToIdle(myRunId, delayMs = 320) {
+        clearTimeout(settleIdleTimer);
+        settleIdleTimer = setTimeout(() => {
+          if (myRunId === speechRunId && !isListening && !isFetching && !isSpeaking) {
+            setOrbState('idle');
+          }
+        }, delayMs);
+      }
+
+      // Play AudioBuffer synced to AudioContext.currentTime with optional simultaneous word-by-word text reveal
+      function playSynchronizedBuffer(ctx, audioBuffer, myRunId, { fullText = null, onBeforeStart = null, onProgressText = null, onComplete = null, skipSettleDelay = false } = {}) {
+        return new Promise((resolve) => {
+          if (myRunId !== speechRunId) {
+            resolve();
+            return;
+          }
+
+          const source = ctx.createBufferSource();
+          source.buffer = audioBuffer;
+          source.connect(ttsAnalyser);
+          currentTtsSource = source;
+
+          const timedTokens = fullText && onProgressText ? buildTimedTokens(fullText) : null;
+          const durationSec = Math.max(0.25, audioBuffer.duration * 0.96);
+          let lastShownIdx = -1;
+          let startCtxTime = 0;
+          let settled = false;
+
+          const renderTokensAt = (elapsedSec) => {
+            if (!timedTokens || !onProgressText) return;
+            const progress = Math.min(1, Math.max(0, elapsedSec / durationSec));
+            let targetIdx = 0;
+            for (let i = 0; i < timedTokens.length; i++) {
+              if (timedTokens[i].threshold <= progress) {
+                targetIdx = i;
+              } else {
+                break;
+              }
+            }
+            if (targetIdx !== lastShownIdx) {
+              lastShownIdx = targetIdx;
+              let str = '';
+              for (let i = 0; i <= targetIdx; i++) str += timedTokens[i].text;
+              onProgressText(str);
+            }
+          };
+
+          const tickReveal = () => {
+            if (settled || myRunId !== speechRunId) return;
+            const elapsedSec = Math.max(0, ctx.currentTime - startCtxTime);
+            renderTokensAt(elapsedSec);
+            if (elapsedSec < durationSec) {
+              activeRevealRafId = requestAnimationFrame(tickReveal);
+            } else {
+              activeRevealRafId = 0;
+            }
+          };
+
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(watchdog);
+            if (activeRevealRafId) {
+              cancelAnimationFrame(activeRevealRafId);
+              activeRevealRafId = 0;
+            }
+            if (activeSegmentResolver === finish) activeSegmentResolver = null;
+            if (currentTtsSource === source) currentTtsSource = null;
+            try {
+              source.onended = null;
+              source.disconnect();
+            } catch (_) {}
+            if (onComplete) onComplete();
+            if (myRunId === speechRunId) {
+              isSpeaking = false;
+              updateSendStopButton(false);
+              if (!skipSettleDelay) {
+                // Slight natural settle delay only after the final chunk completes
+                scheduleReturnToIdle(myRunId, 280);
+              }
+            }
+            resolve();
+          };
+
+          activeSegmentResolver = finish;
+          const watchdog = setTimeout(finish, Math.max(2500, audioBuffer.duration * 1000 + 2000));
+
+          isSpeaking = true;
+          setOrbState('speaking');
+          source.onended = finish;
+
+          // EXACT SIMULTANEOUS START: mount text bubble + show word 1 + start Aoede audio on the same tick
+          if (onBeforeStart) onBeforeStart();
+          startCtxTime = ctx.currentTime;
+          try {
+            source.start(0);
+          } catch (_) {
+            finish();
+            return;
+          }
+          if (timedTokens) {
+            renderTokensAt(0);
+            activeRevealRafId = requestAnimationFrame(tickReveal);
+          }
+        });
+      }
+
+      // Cap spoken tail safely so very long replies stay fast and never hang TTS
+      function capSpokenChunk(text, maxChars = 280) {
+        const clean = cleanTextForSpeech(text);
+        if (clean.length <= maxChars) return clean;
+        const slice = clean.slice(0, maxChars);
+        const lastEnd = Math.max(slice.lastIndexOf('. '), slice.lastIndexOf('! '), slice.lastIndexOf('? '));
+        if (lastEnd > 80) return slice.slice(0, lastEnd + 1).trim();
+        const lastSpace = slice.lastIndexOf(' ');
+        return (lastSpace > 40 ? slice.slice(0, lastSpace) : slice).trim();
+      }
+
+      // Max 2-chunk parallel-prefetched Aoede queue: fast first-sentence start + minimal quota burn
+      function createFastAoedeQueue() {
+        cancelSpeech();
+        const myRunId = speechRunId;
+        const ctx = ensureAudioContext();
+        const queue = [];
+        let streamDone = false;
+        let isDraining = false;
+        let warnedUnavailable = false;
+        let queuedCount = 0;
+
+        async function drain() {
+          if (isDraining) return;
+          isDraining = true;
+
+          while (myRunId === speechRunId && (queue.length > 0 || !streamDone)) {
+            if (queue.length === 0) {
+              await new Promise((r) => setTimeout(r, 20));
+              continue;
+            }
+
+            const item = queue.shift();
+            if (!item || !item.audioPromise || !ctx || !ttsAnalyser) continue;
+
+            const audioBuffer = await item.audioPromise;
+            if (myRunId !== speechRunId) break;
+
+            if (!audioBuffer) {
+              if (!warnedUnavailable) {
+                warnedUnavailable = true;
+                showToast('Aoede voice unavailable — text reply ready');
+              }
+              continue;
+            }
+
+            try {
+              if (ctx.state === 'suspended') await ctx.resume();
+              if (myRunId !== speechRunId) break;
+              const hasMore = queue.length > 0 || !streamDone;
+              await playSynchronizedBuffer(ctx, audioBuffer, myRunId, {
+                skipSettleDelay: hasMore,
+              });
+            } catch (_) {
+              if (!warnedUnavailable) {
+                warnedUnavailable = true;
+                showToast('Aoede playback interrupted');
+              }
+            }
+          }
+
+          isDraining = false;
+          if (myRunId === speechRunId) {
+            isSpeaking = false;
+            updateSendStopButton(false);
+            if (!isListening && !isFetching) {
+              scheduleReturnToIdle(myRunId, 280);
+            }
+          }
+        }
+
+        return {
+          push(rawText) {
+            if (myRunId !== speechRunId || !ctx || !ttsAnalyser || queuedCount >= 2) return;
+            const capped = capSpokenChunk(rawText, queuedCount === 0 ? 150 : 280);
+            if (!capped) return;
+            queuedCount++;
+            const audioPromise = fetchAoedeAudioBuffer(capped, ctx, { timeoutMs: 26000 });
+            queue.push({ text: capped, audioPromise });
+            drain();
+          },
+          finish() {
+            streamDone = true;
+            if (!isDraining && myRunId === speechRunId && queue.length === 0) {
+              isSpeaking = false;
+              if (!isListening && !isFetching) setOrbState('idle');
+            }
+          },
+        };
+      }
+
+      // Replay an already-displayed reply in Aoede voice with live orb sync
+      async function speakReply(rawText) {
+        const capped = capSpokenChunk(rawText, 300);
+        if (!capped) {
+          if (!isListening && !isFetching) setOrbState('idle');
+          return;
+        }
+
+        cancelSpeech();
+        const myRunId = speechRunId;
+        const ctx = ensureAudioContext();
+        if (!ctx || !ttsAnalyser) {
+          showToast('Audio unavailable in this browser');
+          return;
+        }
+
+        const audioBuffer = await fetchAoedeAudioBuffer(capped, ctx);
+        if (myRunId !== speechRunId) return;
+
+        if (!audioBuffer) {
+          showToast('Aoede voice unavailable right now');
+          if (!isListening && !isFetching) setOrbState('idle');
+          return;
+        }
+
+        try {
+          if (ctx.state === 'suspended') await ctx.resume();
+          if (myRunId !== speechRunId) return;
+          await playSynchronizedBuffer(ctx, audioBuffer, myRunId);
+        } catch (_) {
+          if (myRunId === speechRunId) {
+            isSpeaking = false;
+            showToast('Aoede playback interrupted');
+            if (!isListening && !isFetching) setOrbState('idle');
+          }
+        }
+      }
+
+      // =========================================================================
+      // 8. FAST SSE STREAMING ENGINE + EARLY 2-CHUNK AOEDE VOICE KICKOFF
+      // =========================================================================
+      async function fetchZoyaReply(messages, signal) {
+        for (let attempt = 0; attempt <= 1; attempt++) {
+          try {
+            const response = await fetch(`${API_BASE}/api/chat`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ messages }),
+              signal,
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              const retryable = response.status === 429 || response.status >= 500;
+              const err = new Error(result?.error || `HTTP ${response.status}`);
+              err.retryable = retryable;
+              throw err;
+            }
+            const replyText = String(result?.reply || '').trim();
+            if (replyText) return replyText;
+            throw new Error('Empty response');
+          } catch (err) {
+            if (err?.name === 'AbortError') throw err;
+            if (attempt === 0 && err?.retryable !== false) {
+              await new Promise((r) => setTimeout(r, 400));
+              continue;
+            }
+            throw err;
+          }
+        }
+        throw new Error('Unable to reach AI server');
+      }
+
+      async function handleUserSubmission(rawText) {
+        const text = rawText.trim();
+        if (!text || isFetching) return;
+
+        enterActiveMode();
+        unlockSpeechSynthesis();
+        cancelSpeech();
+        clearTimeout(typingTimeout);
+
+        const myEpoch = conversationEpoch;
+        lastUserMessage = text;
+        chatInput.value = '';
+        autoResizeInput();
+        toggleClearInputVisibility();
+
+        appendMessage('user', text);
+        const thinkingRow = appendThinkingIndicator();
+
+        if (activeStreamController) {
+          try {
+            activeStreamController.abort();
+          } catch (_) {}
+        }
+        const reqCtrl = new AbortController();
+        activeStreamController = reqCtrl;
+
+        isFetching = true;
+        setOrbState('thinking');
+
+        const removeThinking = () => {
+          if (thinkingRow && thinkingRow.parentNode) {
+            thinkingRow.parentNode.removeChild(thinkingRow);
+          }
+        };
+
+        const messages = [
+          ...conversationHistory.slice(-10),
+          { role: 'user', content: text },
+        ];
+
+        const speechQueue = isVoiceEnabled ? createFastAoedeQueue() : null;
+        let streamingBubble = null;
+        let receivedFirstToken = false;
+        let fullText = '';
+        let firstChunkSent = false;
+        let remainingSpeech = '';
+
+        const maybeKickoffFirstChunk = () => {
+          if (!speechQueue || firstChunkSent) return;
+          const m = remainingSpeech.match(/^([\s\S]*?[.!?])(?:\s+|$)([\s\S]*)$/);
+          if (m && m[1].trim().length >= 8) {
+            speechQueue.push(m[1].trim());
+            remainingSpeech = m[2];
+            firstChunkSent = true;
+            return;
+          }
+          if (remainingSpeech.length >= 90) {
+            const c = remainingSpeech.match(/^(.{30,90}?[,;:\u2014])\s+([\s\S]+)$/);
+            if (c) {
+              speechQueue.push(c[1].trim());
+              remainingSpeech = c[2];
+              firstChunkSent = true;
+            }
+          }
+        };
+
+        try {
+          const response = await fetch(`${API_BASE}/api/chat/stream`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ messages }),
+            signal: reqCtrl.signal,
+          });
+
+          if (!response.ok || !response.body) {
+            const errBody = await response.json().catch(() => ({}));
+            const err = new Error(errBody?.error || `Stream HTTP ${response.status}`);
+            err.retryable = response.status === 429 || response.status >= 500;
+            throw err;
+          }
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let sseBuffer = '';
+
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (myEpoch !== conversationEpoch) {
+              if (speechQueue) speechQueue.finish();
+              return;
+            }
+
+            sseBuffer += decoder.decode(value, { stream: true });
+            const lines = sseBuffer.split('\n');
+            sseBuffer = lines.pop() || '';
+
+            for (const rawLine of lines) {
+              const line = rawLine.trim();
+              if (!line.startsWith('data:')) continue;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === '[DONE]') continue;
+
+              let parsed;
+              try {
+                parsed = JSON.parse(payload);
+              } catch (_) {
+                continue;
+              }
+              if (parsed.error) throw new Error(parsed.error);
+              const delta = parsed.delta || '';
+              if (!delta) continue;
+
+              if (!receivedFirstToken) {
+                receivedFirstToken = true;
+                removeThinking();
+                streamingBubble = createStreamingAiBubble();
+                playSubtleChime('ready');
+              }
+              fullText += delta;
+              remainingSpeech += delta;
+              streamingBubble.update(fullText);
+              maybeKickoffFirstChunk();
+            }
+          }
+
+          const finalReply = fullText.trim();
+          if (!finalReply) throw new Error('Empty stream');
+
+          isFetching = false;
+          activeStreamController = null;
+          if (myEpoch !== conversationEpoch) return;
+
+          conversationHistory.push(
+            { role: 'user', content: text },
+            { role: 'assistant', content: finalReply }
+          );
+          if (streamingBubble) streamingBubble.finalize(finalReply);
+          announceForScreenReader(finalReply);
+
+          if (speechQueue) {
+            if (remainingSpeech.trim()) {
+              speechQueue.push(remainingSpeech.trim());
+            }
+            speechQueue.finish();
+          } else if (!isListening && !isSpeaking) {
+            setOrbState('idle');
+          }
+        } catch (err) {
+          if (err?.name === 'AbortError' || myEpoch !== conversationEpoch) {
+            if (speechQueue) speechQueue.finish();
+            return;
+          }
+
+          try {
+            if (err?.retryable === false) throw err;
+            const fallbackReply = await fetchZoyaReply(messages, reqCtrl.signal);
+            if (myEpoch !== conversationEpoch) return;
+            isFetching = false;
+            activeStreamController = null;
+            removeThinking();
+            if (streamingBubble) {
+              streamingBubble.finalize(fallbackReply);
+            } else {
+              appendMessage('assistant', fallbackReply);
+            }
+            conversationHistory.push(
+              { role: 'user', content: text },
+              { role: 'assistant', content: fallbackReply }
+            );
+            announceForScreenReader(fallbackReply);
+            if (speechQueue) {
+              const firstEnd = fallbackReply.match(/^([\s\S]*?[.!?])(?:\s+|$)([\s\S]*)$/);
+              if (firstEnd && firstEnd[2].trim()) {
+                speechQueue.push(firstEnd[1].trim());
+                speechQueue.push(firstEnd[2].trim());
+              } else {
+                speechQueue.push(fallbackReply);
+              }
+              speechQueue.finish();
+            } else if (!isListening && !isSpeaking) {
+              setOrbState('idle');
+            }
+          } catch (finalErr) {
+            if (speechQueue) speechQueue.finish();
+            if (myEpoch !== conversationEpoch) return;
+            isFetching = false;
+            activeStreamController = null;
+            removeThinking();
+            const detail = finalErr?.message ? ` (${finalErr.message})` : '';
+            if (!receivedFirstToken) {
+              appendMessage('assistant', `I could not reach the AI server right now${detail}. Please try again.`);
+            }
+            showToast(`Could not reach ZOYA${detail}`);
+            if (!isListening && !isSpeaking) setOrbState('idle');
+          }
+        }
+      }
+
+      // =========================================================================
+      // 9. UI EVENT LISTENERS & KEYBOARD SHORTCUTS
+      // =========================================================================
+      function toggleClearInputVisibility() {
+        const hasText = chatInput.value.length > 0;
+        if (clearInputBtn) {
+          clearInputBtn.classList.toggle('hidden', !hasText);
+          clearInputBtn.classList.toggle('flex', hasText);
+        }
+        updateSendStopButton(isSpeaking);
+      }
+
+      chatInput.addEventListener('input', () => {
+        autoResizeInput();
+        toggleClearInputVisibility();
+        keystrokeImpulse = Math.min(1.0, keystrokeImpulse + 0.45);
+
+        if (!isListening && !isFetching && !isSpeaking) {
+          if (chatInput.value.trim().length > 0) {
+            setOrbState('typing');
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+              if (!isListening && !isFetching && !isSpeaking) {
+                setOrbState('idle');
+              }
+            }, 1350);
+          } else {
+            setOrbState('idle');
+          }
+        }
+      });
+
+      chatInput.addEventListener('keydown', (e) => {
+        // Enter submits; Shift+Enter inserts a new line
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          chatForm.requestSubmit();
+          return;
+        }
+
+        // Recall last sent message when pressing Up Arrow on empty input
+        if (e.key === 'ArrowUp' && chatInput.value === '' && lastUserMessage) {
+          e.preventDefault();
+          chatInput.value = lastUserMessage;
+          autoResizeInput();
+          toggleClearInputVisibility();
+          setTimeout(() => {
+            chatInput.setSelectionRange(chatInput.value.length, chatInput.value.length);
+          }, 0);
+        }
+      });
+
+      clearInputBtn.addEventListener('click', () => {
+        chatInput.value = '';
+        autoResizeInput();
+        toggleClearInputVisibility();
+        chatInput.focus();
+        if (!isListening && !isFetching && !isSpeaking) setOrbState('idle');
+      });
+
+      chatForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const text = chatInput.value.trim();
+
+        // Single-click stop button when ZOYA is speaking and textbox is empty
+        if (isSpeaking && text.length === 0) {
+          cancelSpeech();
+          playSubtleChime('stop');
+          setOrbState('idle');
+          return;
+        }
+
+        if (isListening) {
+          stopListening(false);
+        }
+        if (text) {
+          handleUserSubmission(text, false);
+        }
+      });
+
+      // Landing Prompt Chips click handler
+      if (landingChips) {
+        landingChips.querySelectorAll('[data-prompt]').forEach((chip) => {
+          chip.addEventListener('click', () => {
+            const promptText = chip.getAttribute('data-prompt');
+            if (promptText) handleUserSubmission(promptText, false);
+          });
+        });
+      }
+
+      micBtn.addEventListener('click', () => {
+        toggleListening();
+      });
+
+      voiceToggleBtn.addEventListener('click', () => {
+        isVoiceEnabled = !isVoiceEnabled;
+        voiceToggleBtn.setAttribute('aria-pressed', String(isVoiceEnabled));
+        iconVoiceOn.classList.toggle('hidden', !isVoiceEnabled);
+        iconVoiceOff.classList.toggle('hidden', isVoiceEnabled);
+
+        if (!isVoiceEnabled && isSpeaking) {
+          cancelSpeech();
+          if (!isListening && !isFetching) setOrbState('idle');
+        }
+        showToast(isVoiceEnabled ? 'Aoede voice replies enabled' : 'Voice replies muted');
+      });
+
+      clearChatBtn.addEventListener('click', () => {
+        conversationEpoch++;
+        isFetching = false;
+        lastUserMessage = '';
+        cancelSpeech();
+        stopListening(false);
+        if (activeStreamController) {
+          try {
+            activeStreamController.abort();
+          } catch (_) {}
+          activeStreamController = null;
+        }
+        conversationHistory.length = 0;
+        chatStream.innerHTML = '';
+        clearChatBtn.classList.add('hidden');
+        enterLandingMode();
+        showToast('Conversation cleared');
+      });
+
+      // Global Keyboard Shortcuts: Escape (stop) & Push-to-Talk Spacebar
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          if (isListening) stopListening(false);
+          if (isSpeaking) {
+            cancelSpeech();
+            playSubtleChime('stop');
+          }
+          if (!isFetching) setOrbState('idle');
+          return;
+        }
+
+        // Push-to-Talk: Hold Spacebar when not focused in an interactive control
+        const activeEl = document.activeElement;
+        const activeTag = activeEl ? activeEl.tagName : '';
+        const isInteractiveFocused =
+          activeEl &&
+          (activeTag === 'INPUT' ||
+            activeTag === 'TEXTAREA' ||
+            activeTag === 'SELECT' ||
+            activeTag === 'BUTTON' ||
+            activeTag === 'A' ||
+            activeEl.getAttribute('role') === 'button' ||
+            activeEl.isContentEditable);
+        if (e.code === 'Space' && !e.repeat && !isInteractiveFocused && !isPushToTalkActive && !isListening) {
+          e.preventDefault();
+          isPushToTalkActive = true;
+          startListening();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' && isPushToTalkActive) {
+          e.preventDefault();
+          isPushToTalkActive = false;
+          stopListening(true);
+        }
+      });
+
+      window.addEventListener('pagehide', () => {
+        cancelSpeech();
+        stopListening(false);
+        if (activeStreamController) {
+          try {
+            activeStreamController.abort();
+          } catch (_) {}
+        }
+      });
+
+      // =========================================================================
+      // 10. INITIALIZE ON WINDOW LOAD
+      // =========================================================================
+      window.onload = function () {
+        setOrbState('idle');
+        autoResizeInput();
+        initThreeOrb();
+        // Pre-warm AudioContext on the very first user gesture so playback starts with zero delay
+        const prewarmAudio = () => ensureAudioContext();
+        window.addEventListener('pointerdown', prewarmAudio, { once: true, passive: true });
+        window.addEventListener('keydown', prewarmAudio, { once: true, passive: true });
+      };
+    })();
+  </script>
+</body>
+</html>

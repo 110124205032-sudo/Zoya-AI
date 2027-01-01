@@ -1,0 +1,14 @@
+{
+  "name": "zoya-ai-twin-backend",
+  "version": "2.0.0",
+  "description": "Backend API proxy for Mohammed Suhail's AI Twin (Gemini streaming chat & Aoede TTS).",
+  "private": true,
+  "main": "server.js",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "build": "node --check server.js",
+    "start": "node server.js"
+  }
+}

@@ -1,0 +1,31 @@
+services:
+  # Backend API proxy (Render Web Service)
+  - type: web
+    name: zoya-ai-twin-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: AI_PROVIDER
+        value: auto
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_CHAT_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_TTS_MODEL
+        value: gemini-3.8-flash-lite-tts
+      - key: GEMINI_TTS_VOICE
+        value: Aoede
+      - key: ALLOWED_ORIGINS
+        sync: false # Set to your Static Site URL, e.g. https://zoya-ai-twin.onrender.com
+
+  # Frontend UI + 3D Orb (Render Static Site)
+  - type: web
+    name: zoya-ai-twin
+    runtime: static
+    rootDir: frontend
+    buildCommand: ""
+    staticPublishPath: .
